@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube Embed Control Lab</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #16181d; --panel-2: #1d2027; --line: #2a2e37;
+    --text: #e8eaef; --muted: #8b91a0; --accent: #4f8cff; --accent-2: #2f6fe8;
+    --danger: #ff5d5d; --ok: #3ccf8e; --warn: #ffb547;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: #3b4150; background: #242833; }
+  button.primary { background: var(--accent-2); border-color: var(--accent-2); }
+  button.primary:hover { background: var(--accent); }
+  input[type=text], input[type=number], select { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; min-width: 0; }
+  input[type=number] { width: 80px; }
+  input[type=range] { accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+  header { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; }
+  header .grow { flex: 1 1 260px; display: flex; }
+  header .grow input { flex: 1; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+
+  .stage-wrap { display: flex; justify-content: center; background: repeating-conic-gradient(#15171b 0 25%, #121317 0 50%) 0 0 / 20px 20px; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .stage { position: relative; width: 100%; max-width: var(--stage-max, 100%); aspect-ratio: var(--ar, 16 / 9); background: #000; overflow: hidden; border-radius: var(--radius, 12px); user-select: none; }
+  .stage:fullscreen { max-width: none !important; width: 100vw !important; height: 100vh !important; aspect-ratio: auto !important; border-radius: 0 !important; }
+  .stage.cursor-hidden { cursor: none; }
+  .viewport { position: absolute; overflow: hidden; }
+  .frame { position: absolute; left: 0; }
+  .frame iframe { width: 100%; height: 100%; display: block; border: 0; }
+  .viewport.debug { outline: 2px dashed var(--warn); outline-offset: -2px; overflow: visible; }
+  .viewport.debug .frame { outline: 2px solid var(--danger); }
+
+  .shield { position: absolute; inset: 0; z-index: 2; }
+  .shield.off { display: none; }
+  .shield.debug { background: rgba(79, 140, 255, .12); }
+
+  .poster { position: absolute; inset: 0; z-index: 3; background: #000 center / cover no-repeat; display: none; align-items: center; justify-content: center; cursor: pointer; }
+  .poster.show { display: flex; }
+  .poster::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.6), transparent 30%, transparent 70%, rgba(0,0,0,.5)); }
+  .poster .big { position: relative; z-index: 1; width: 76px; height: 76px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); backdrop-filter: blur(6px); display: grid; place-items: center; }
+  .poster .big svg { width: 38px; height: 38px; fill: #fff; }
+  .poster .ptitle { position: absolute; z-index: 1; left: 18px; top: 14px; right: 18px; font-size: 15px; font-weight: 600; text-shadow: 0 1px 3px #000; }
+
+  .spinner { position: absolute; z-index: 3; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: spin .8s linear infinite; display: none; pointer-events: none; }
+  .spinner.show { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .flash { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,.6); padding: 8px 16px; border-radius: 10px; font-size: 18px; font-weight: 600; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .flash.show { opacity: 1; transition: none; }
+
+  .hud { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; padding: 26px 12px 10px; background: linear-gradient(transparent, rgba(0,0,0,.75)); transition: opacity .25s; }
+  .hud.hidden { opacity: 0; pointer-events: none; }
+  .hud.off { display: none; }
+  .hud .row { display: flex; align-items: center; gap: 6px; }
+  .hud button { background: transparent; border: 0; padding: 4px 6px; border-radius: 6px; display: grid; place-items: center; font-weight: 600; font-size: 12px; }
+  .hud button:hover { background: rgba(255,255,255,.12); }
+  .hud button svg { width: 22px; height: 22px; fill: #fff; }
+  .hud button.on svg { fill: var(--accent); }
+  .hud .time { font-variant-numeric: tabular-nums; font-size: 12px; margin: 0 6px; white-space: nowrap; }
+  .hud .spacer { flex: 1; }
+  .hud select { background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.2); padding: 2px 4px; font-size: 12px; }
+  .hud input[type=range] { width: 80px; }
+
+  .bar { position: relative; height: 16px; cursor: pointer; margin-bottom: 4px; touch-action: none; }
+  .bar .track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; background: rgba(255,255,255,.22); border-radius: 2px; transition: top .1s, height .1s; }
+  .bar:hover .track, .bar.drag .track { top: 5px; height: 6px; }
+  .bar .buffered, .bar .played, .bar .ab { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; }
+  .bar .buffered { background: rgba(255,255,255,.35); }
+  .bar .played { background: var(--accent); }
+  .bar .ab { background: rgba(255,181,71,.55); }
+  .bar .knob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform .1s; }
+  .bar:hover .knob, .bar.drag .knob { transform: scale(1); }
+  .bar .tip { position: absolute; bottom: 18px; transform: translateX(-50%); background: rgba(0,0,0,.8); padding: 2px 6px; border-radius: 4px; font-size: 11px; display: none; font-variant-numeric: tabular-nums; }
+  .bar:hover .tip, .bar.drag .tip { display: block; }
+
+  .below { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .below { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card > h3 { margin: 0; padding: 9px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .card > h3 button { text-transform: none; letter-spacing: 0; font-size: 11px; padding: 2px 8px; }
+  .info { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; padding: 10px 12px; max-height: 360px; overflow: auto; }
+  .info dt { color: var(--muted); }
+  .info dd { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  .log { height: 360px; overflow: auto; padding: 6px 12px; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .log div { padding: 2px 0; border-bottom: 1px solid #1f2229; }
+  .log .t { color: var(--muted); margin-right: 6px; }
+  .log .ev { color: var(--accent); }
+  .log .err { color: var(--danger); }
+  .log .act { color: var(--ok); }
+  .log .call { color: var(--warn); }
+
+  aside { display: flex; flex-direction: column; gap: 10px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  summary { padding: 10px 12px; cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
+  summary::after { content: "▸"; color: var(--muted); }
+  details[open] summary::after { content: "▾"; }
+  details[open] summary { border-bottom: 1px solid var(--line); }
+  .sec { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .field { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; }
+  .field output { min-width: 42px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  .checks label, label.chk { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .hint b { color: var(--text); font-weight: 600; }
+  .badge { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; background: #2a2236; color: #c7a6ff; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+  .badge.live { background: #18302a; color: var(--ok); }
+  ul.notes { margin: 0; padding-left: 18px; color: var(--muted); }
+  ul.notes li { margin: 3px 0; }
+  ul.notes b { color: var(--text); }
+  table.keys { border-collapse: collapse; width: 100%; }
+  table.keys td { padding: 2px 4px; border-bottom: 1px solid #22252d; }
+  table.keys td:first-child { white-space: nowrap; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>YouTube Embed Control Lab</h1>
+  <select id="presetSel" title="Sample videos"></select>
+  <div class="grow"><input id="srcInput" type="text" placeholder="YouTube URL or 11-char video ID (watch, youtu.be, shorts, embed, live)"></div>
+  <button class="primary" data-act="loadSrc" title="loadVideoById: load and start playing">Load</button>
+  <button data-act="cueSrc" title="cueVideoById: load thumbnail only, don't play">Cue</button>
+  <button data-act="preset:clean" title="Everything hidden, custom skin">Preset: Clean</button>
+  <button data-act="preset:raw" title="Stock YouTube embed">Preset: Raw</button>
+</header>
+
+<div class="layout">
+  <section>
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <div class="viewport" id="viewport"><div class="frame" id="frame"><div id="player"></div></div></div>
+        <div class="shield" id="shield"></div>
+        <div class="spinner" id="spinner"></div>
+        <div class="poster" id="poster">
+          <button class="big" id="posterBtn"></button>
+          <div class="ptitle" id="posterTitle"></div>
+        </div>
+        <div class="flash" id="flash"></div>
+        <div class="hud" id="hud">
+          <div class="bar" id="bar">
+            <div class="track">
+              <div class="buffered" id="barBuffered"></div>
+              <div class="ab" id="barAB"></div>
+              <div class="played" id="barPlayed"></div>
+            </div>
+            <div class="knob" id="barKnob"></div>
+            <div class="tip" id="barTip">0:00</div>
+          </div>
+          <div class="row">
+            <button data-act="toggle" id="hudPlay" title="Play / pause (k / space)"></button>
+            <button data-act="seek:-10" title="Back 10s (j)">−10</button>
+            <button data-act="seek:10" title="Forward 10s (l)">+10</button>
+            <button data-act="toggleMute" id="hudMute" title="Mute (m)"></button>
+            <input type="range" id="hudVol" min="0" max="100" step="1" title="Volume">
+            <span class="time" id="hudTime">0:00 / 0:00</span>
+            <span class="spacer"></span>
+            <select id="hudRate" title="Playback rate"></select>
+            <button data-act="capsToggle" id="hudCC" title="Captions (c)"></button>
+            <button data-act="fullscreen" id="hudFS" title="Fullscreen (f)"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="below">
+      <div class="card">
+        <h3>Live state <span class="hint mono" id="stateBadge">—</span></h3>
+        <dl class="info" id="info"></dl>
+      </div>
+      <div class="card">
+        <h3>Event log <button data-act="clearLog">Clear</button></h3>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <details open>
+      <summary>Playback</summary>
+      <div class="sec">
+        <div class="row">
+          <button data-act="play">playVideo</button>
+          <button data-act="pause">pauseVideo</button>
+          <button data-act="stop">stopVideo</button>
+          <button data-act="restart">Restart</button>
+        </div>
+        <div class="row">
+          <button data-act="seek:-30">−30</button>
+          <button data-act="seek:-10">−10</button>
+          <button data-act="seek:-5">−5</button>
+          <button data-act="seek:-1">−1</button>
+          <button data-act="seek:1">+1</button>
+          <button data-act="seek:5">+5</button>
+          <button data-act="seek:10">+10</button>
+          <button data-act="seek:30">+30</button>
+        </div>
+        <div class="row">
+          <button data-act="frame:-1" title="Seek back one frame (,)">◂ frame</button>
+          <button data-act="frame:1" title="Seek forward one frame (.)">frame ▸</button>
+          <span class="hint">assumed fps</span>
+          <input type="number" min="1" max="120" data-bind="fps">
+        </div>
+        <div class="row">
+          <input type="text" id="seekInput" placeholder="1:23 or 83.5" style="width:110px">
+          <button data-act="seekTo">seekTo</button>
+          <label class="chk"><input type="checkbox" id="seekAhead" checked> allowSeekAhead</label>
+        </div>
+        <div class="field">
+          <span>Volume</span><input type="range" min="0" max="100" id="volRange"><output id="volOut"></output>
+        </div>
+        <div class="row">
+          <button data-act="mute">mute</button>
+          <button data-act="unMute">unMute</button>
+        </div>
+        <div class="row">
+          <span>Rate</span>
+          <select id="rateSel"></select>
+          <input type="number" id="rateCustom" min="0.05" max="4" step="0.05" value="1.15">
+          <button data-act="rateCustom" title="Non-listed values are rounded by YouTube">set custom</button>
+        </div>
+        <div class="row">
+          <span>Quality</span>
+          <select id="qualitySel"></select>
+          <span class="hint">deprecated: YouTube ignores it</span>
+        </div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Looping &amp; ending <span class="badge live">live</span></summary>
+      <div class="sec">
+        <div class="row">
+          <button data-act="setA">Set A</button>
+          <button data-act="setB">Set B</button>
+          <button data-act="clearAB">Clear A-B</button>
+          <span class="hint mono" id="abOut">A-B off</span>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" data-bind="loop"> Loop whole video</label>
+          <label><input type="checkbox" data-bind="endGuard"> End guard</label>
+        </div>
+        <div class="field"><span>Guard (sec before end)</span><input type="range" min="0.1" max="3" step="0.1" data-bind="endGuardSec"><output data-out="endGuardSec"></output></div>
+        <p class="hint" style="margin:0">End guard pauses just before the real end, so YouTube never shows its end screen with suggested videos. Your own end card is shown instead.</p>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Appearance <span class="badge live">live</span></summary>
+      <div class="sec">
+        <div class="field"><span>Stage aspect</span>
+          <select data-bind="aspect"><option>16:9</option><option>4:3</option><option>1:1</option><option>9:16</option><option>21:9</option><option>2.35:1</option></select><span></span></div>
+        <div class="field"><span>Video aspect</span>
+          <select data-bind="videoAspect"><option>16:9</option><option>4:3</option><option>9:16</option><option>1:1</option><option>21:9</option></select><span></span></div>
+        <div class="field"><span>Fit</span>
+          <select data-bind="fit"><option value="contain">contain (letterbox)</option><option value="cover">cover (crop to fill)</option></select><span></span></div>
+        <div class="field"><span>Zoom</span><input type="range" min="1" max="2" step="0.01" data-bind="zoom"><output data-out="zoom"></output></div>
+        <div class="field"><span>Chrome crop (px)</span><input type="range" min="0" max="220" step="1" data-bind="pad"><output data-out="pad"></output></div>
+        <p class="hint" style="margin:0">Chrome crop makes the iframe taller than the visible box. YouTube centres the video, so its title bar and bottom logo/control bar land in the clipped area. ~70px hides them at normal sizes; use more in fullscreen.</p>
+        <div class="field"><span>Max width</span><input type="range" min="240" max="1600" step="10" data-bind="maxWidth"><output data-out="maxWidth"></output></div>
+        <div class="field"><span>Corner radius</span><input type="range" min="0" max="40" step="1" data-bind="radius"><output data-out="radius"></output></div>
+        <div class="checks">
+          <label title="Transparent layer over the iframe: blocks hover UI, clicks, right-click menu"><input type="checkbox" data-bind="shield"> Click shield</label>
+          <label><input type="checkbox" data-bind="skin"> Custom controls</label>
+          <label><input type="checkbox" data-bind="autohide"> Auto-hide controls</label>
+          <label><input type="checkbox" data-bind="ownSpinner"> Own spinner</label>
+          <label><input type="checkbox" data-bind="posterBeforeStart"> Poster before start</label>
+          <label><input type="checkbox" data-bind="posterOnPause"> Poster on pause</label>
+          <label><input type="checkbox" data-bind="posterOnEnd"> End card</label>
+          <label><input type="checkbox" data-bind="clickToToggle"> Click = play/pause</label>
+          <label><input type="checkbox" data-bind="dblClickFS"> Dbl-click = fullscreen</label>
+          <label><input type="checkbox" data-bind="debug"> Debug outlines</label>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary>Visual filters <span class="badge live">live</span></summary>
+      <div class="sec">
+        <div class="field"><span>Brightness</span><input type="range" min="0" max="2" step="0.05" data-bind="fx.brightness"><output data-out="fx.brightness"></output></div>
+        <div class="field"><span>Contrast</span><input type="range" min="0" max="2" step="0.05" data-bind="fx.contrast"><output data-out="fx.contrast"></output></div>
+        <div class="field"><span>Saturation</span><input type="range" min="0" max="3" step="0.05" data-bind="fx.saturate"><output data-out="fx.saturate"></output></div>
+        <div class="field"><span>Hue rotate</span><input type="range" min="0" max="360" step="1" data-bind="fx.hue"><output data-out="fx.hue"></output></div>
+        <div class="field"><span>Blur (px)</span><input type="range" min="0" max="20" step="0.5" data-bind="fx.blur"><output data-out="fx.blur"></output></div>
+        <div class="checks">
+          <label><input type="checkbox" data-bind="fx.grayscale"> Grayscale</label>
+          <label><input type="checkbox" data-bind="fx.invert"> Invert</label>
+          <label><input type="checkbox" data-bind="fx.mirror"> Mirror</label>
+          <label><input type="checkbox" data-bind="fx.flip"> Flip vertical</label>
+        </div>
+        <div class="row"><button data-act="resetFx">Reset filters</button></div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Player parameters <span class="badge">rebuilds player</span></summary>
+      <div class="sec">
+        <div class="checks">
+          <label title="controls"><input type="checkbox" data-bind="pv.controls" data-rebuild> Native controls</label>
+          <label title="rel=1: related from any channel; rel=0: same channel only"><input type="checkbox" data-bind="pv.rel" data-rebuild> Related (any channel)</label>
+          <label title="iv_load_policy=3"><input type="checkbox" data-bind="pv.hideAnnotations" data-rebuild> Hide annotations</label>
+          <label title="fs"><input type="checkbox" data-bind="pv.fs" data-rebuild> Native FS button</label>
+          <label title="disablekb"><input type="checkbox" data-bind="pv.disablekb" data-rebuild> Disable YT keys</label>
+          <label title="cc_load_policy"><input type="checkbox" data-bind="pv.cc_load_policy" data-rebuild> Force captions</label>
+          <label title="autoplay"><input type="checkbox" data-bind="pv.autoplay" data-rebuild> Autoplay</label>
+          <label title="mute"><input type="checkbox" data-bind="pv.mute" data-rebuild> Start muted</label>
+          <label title="playsinline (iOS)"><input type="checkbox" data-bind="pv.playsinline" data-rebuild> Plays inline</label>
+          <label title="loop (+ playlist=videoId)"><input type="checkbox" data-bind="pv.loop" data-rebuild> Native loop</label>
+          <label title="host = youtube-nocookie.com"><input type="checkbox" data-bind="nocookie" data-rebuild> Privacy host</label>
+          <label title="Remove iframe from Tab order"><input type="checkbox" data-bind="noTabFocus" data-rebuild> No tab focus</label>
+        </div>
+        <div class="field"><span>Progress colour</span><select data-bind="pv.color" data-rebuild><option>red</option><option>white</option></select><span></span></div>
+        <div class="field"><span>UI language (hl)</span><input type="text" data-bind="pv.hl" data-rebuild placeholder="e.g. ar, en"><span></span></div>
+        <div class="field"><span>Caption lang pref</span><input type="text" data-bind="pv.cc_lang_pref" data-rebuild placeholder="e.g. ar"><span></span></div>
+        <div class="field"><span>start / end (sec)</span>
+          <div class="row"><input type="number" min="0" data-bind="pv.start" data-rebuild placeholder="start"><input type="number" min="0" data-bind="pv.end" data-rebuild placeholder="end"></div><span></span></div>
+        <div class="row">
+          <button data-act="rebuild">Rebuild now (keep time)</button>
+          <button data-act="destroy">destroy()</button>
+        </div>
+        <p class="hint" style="margin:0"><b>modestbranding</b> and <b>showinfo</b> no longer do anything; YouTube removed them. The crop + shield + poster above are what actually hide the YouTube UI.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Captions</summary>
+      <div class="sec">
+        <div class="row">
+          <button data-act="capsLoad">loadModule</button>
+          <button data-act="capsUnload">unloadModule</button>
+          <button data-act="capsTracks">Refresh tracks</button>
+        </div>
+        <div class="row">
+          <select id="capsSel" style="flex:1"><option value="">(no tracks loaded)</option></select>
+          <button data-act="capsSet">Set</button>
+          <button data-act="capsOff">Off</button>
+        </div>
+        <div class="field"><span>Font size</span><input type="range" min="-1" max="3" step="1" id="capsSize" value="0"><output id="capsSizeOut">0</output></div>
+        <div class="row"><button data-act="capsReload">Reload captions</button></div>
+        <p class="hint" style="margin:0">Uses the undocumented <code>captions</code> module (<code>setOption('captions','track',…)</code>). Cue text is never exposed, so you cannot draw captions yourself, only pick track and size.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Playlist</summary>
+      <div class="sec">
+        <input type="text" id="plInput" placeholder="Playlist ID / URL, or comma-separated video IDs">
+        <div class="row">
+          <button data-act="plCue">cuePlaylist</button>
+          <button data-act="plLoad">loadPlaylist</button>
+          <button data-act="plSamples">Use Blender samples</button>
+        </div>
+        <div class="row">
+          <button data-act="plPrev">previousVideo</button>
+          <button data-act="plNext">nextVideo</button>
+          <input type="number" id="plIndex" min="0" value="0" style="width:60px">
+          <button data-act="plAt">playVideoAt</button>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="plShuffle"> setShuffle</label>
+          <label class="chk"><input type="checkbox" id="plLoop"> setLoop</label>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary>360° videos</summary>
+      <div class="sec">
+        <div class="field"><span>yaw</span><input type="range" min="0" max="360" id="sphYaw" value="0"><output id="sphYawOut">0</output></div>
+        <div class="field"><span>pitch</span><input type="range" min="-90" max="90" id="sphPitch" value="0"><output id="sphPitchOut">0</output></div>
+        <div class="field"><span>roll</span><input type="range" min="-180" max="180" id="sphRoll" value="0"><output id="sphRollOut">0</output></div>
+        <div class="field"><span>fov</span><input type="range" min="30" max="120" id="sphFov" value="100"><output id="sphFovOut">100</output></div>
+        <p class="hint" style="margin:0">Only does anything on 360° uploads. Paste one into the URL bar to try.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Raw API console</summary>
+      <div class="sec">
+        <div class="row">
+          <select id="apiMethod" style="flex:1"></select>
+        </div>
+        <div class="row">
+          <input type="text" id="apiArgs" placeholder='JSON args, e.g. 42, true' style="flex:1">
+          <button class="primary" data-act="apiCall">Call</button>
+        </div>
+        <p class="hint" style="margin:0">Results go to the event log. The player is also on <code>window.player</code> for DevTools.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Keyboard shortcuts</summary>
+      <div class="sec">
+        <table class="keys">
+          <tr><td><kbd>Space</kbd> <kbd>K</kbd></td><td>Play / pause</td></tr>
+          <tr><td><kbd>J</kbd> <kbd>L</kbd></td><td>−10s / +10s</td></tr>
+          <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>−5s / +5s</td></tr>
+          <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Volume ±5</td></tr>
+          <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Frame step (paused)</td></tr>
+          <tr><td><kbd>&lt;</kbd> <kbd>&gt;</kbd></td><td>Slower / faster</td></tr>
+          <tr><td><kbd>0</kbd>–<kbd>9</kbd></td><td>Jump to 0%–90%</td></tr>
+          <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Start / near end</td></tr>
+          <tr><td><kbd>M</kbd> <kbd>F</kbd> <kbd>C</kbd></td><td>Mute / fullscreen / captions</td></tr>
+          <tr><td><kbd>A</kbd> <kbd>B</kbd> <kbd>X</kbd></td><td>Set A / set B / clear loop</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details>
+      <summary>What can't be controlled</summary>
+      <div class="sec">
+        <ul class="notes">
+          <li><b>Ads</b> on monetised videos play inside the iframe; nothing in the API skips or hides them.</li>
+          <li><b>Pixels</b>: the iframe is cross-origin, so no canvas capture, no real Picture-in-Picture, no WebAudio.</li>
+          <li><b>No timeupdate event</b>: time is polled (this page polls every animation frame).</li>
+          <li><b>Quality</b>: <code>setPlaybackQuality</code> is a no-op; YouTube picks quality from the iframe size and bandwidth.</li>
+          <li><b>Exact frame stepping</b>: fps isn't exposed, and seeks snap to what YouTube decodes.</li>
+          <li><b>Embedding disabled / age-restricted</b> videos fail with error 101/150.</li>
+          <li><b>Autoplay with sound</b> is blocked by browsers until the user interacts; muted autoplay works.</li>
+          <li><b>iOS</b>: element fullscreen isn't supported on iPhone; there the iframe's own fullscreen takes over.</li>
+          <li><b>YouTube's own spinner</b> and the brief title flash on first load can't be removed, only covered (poster / crop).</li>
+        </ul>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script>
+const ICONS = {
+  play: 'M8 5v14l11-7z',
+  pause: 'M6 5h4v14H6zM14 5h4v14h-4z',
+  replay: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
+  vol: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z',
+  muted: 'M3 9v6h4l5 5V4L7 9H3zm13.59 3L14 9.41 15.41 8 18 10.59 20.59 8 22 9.41 19.41 12 22 14.59 20.59 16 18 13.41 15.41 16 14 14.59z',
+  cc: 'M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z',
+  fs: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
+  exitfs: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
+};
+const icon = name => `<svg viewBox="0 0 24 24"><path d="${ICONS[name]}"/></svg>`;
+
+const SAMPLES = [
+  { id: 'aqz-KE-bpKQ', title: 'Big Buck Bunny (4K 60fps)' },
+  { id: 'eRsGyueVLvQ', title: 'Sintel' },
+  { id: 'R6MlUcmOul8', title: 'Tears of Steel' },
+  { id: 'WhWc3b3KhnY', title: 'Spring' },
+  { id: 'Y-rmzh0PI3c', title: 'Cosmos Laundromat' },
+];
+
+const STATE_NAMES = { '-1': 'UNSTARTED', 0: 'ENDED', 1: 'PLAYING', 2: 'PAUSED', 3: 'BUFFERING', 5: 'CUED' };
+const ERRORS = {
+  2: 'Invalid parameter (bad video ID?)',
+  5: 'HTML5 player error',
+  100: 'Video not found / removed / private',
+  101: 'Owner disallows embedding',
+  150: 'Owner disallows embedding',
+  153: 'Missing referrer: serve this page over http(s), not file://',
+};
+
+const DEFAULTS = {
+  videoId: SAMPLES[0].id,
+  fps: 30,
+  loop: false, endGuard: true, endGuardSec: 0.4,
+  aspect: '16:9', videoAspect: '16:9', fit: 'contain', zoom: 1, pad: 80, maxWidth: 1600, radius: 12,
+  shield: true, skin: true, autohide: true, ownSpinner: true,
+  posterBeforeStart: true, posterOnPause: false, posterOnEnd: true,
+  clickToToggle: true, dblClickFS: true, debug: false,
+  fx: { brightness: 1, contrast: 1, saturate: 1, hue: 0, blur: 0, grayscale: false, invert: false, mirror: false, flip: false },
+  nocookie: true, noTabFocus: true,
+  pv: {
+    controls: false, rel: false, hideAnnotations: true, fs: false, disablekb: true, cc_load_policy: false,
+    autoplay: false, mute: false, playsinline: true, loop: false, color: 'white', hl: '', cc_lang_pref: '', start: '', end: '',
+  },
+};
+const PRESETS = {
+  clean: { pad: 80, shield: true, skin: true, autohide: true, ownSpinner: true, posterBeforeStart: true, posterOnEnd: true, endGuard: true,
+    pv: { controls: false, rel: false, hideAnnotations: true, fs: false, disablekb: true } },
+  raw: { pad: 0, shield: false, skin: false, ownSpinner: false, posterBeforeStart: false, posterOnPause: false, posterOnEnd: false, endGuard: false,
+    pv: { controls: true, rel: true, hideAnnotations: false, fs: true, disablekb: false } },
+};
+
+const clone = o => JSON.parse(JSON.stringify(o));
+const merge = (a, b) => { for (const k in b) a[k] = (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) ? merge(a[k] ?? {}, b[k]) : b[k]; return a; };
+let S = clone(DEFAULTS);
+try { merge(S, JSON.parse(localStorage.getItem('yt-lab') || '{}')); } catch {}
+const save = () => localStorage.setItem('yt-lab', JSON.stringify(S));
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), viewport = $('viewport'), frame = $('frame'), shield = $('shield'), poster = $('poster'),
+  hud = $('hud'), bar = $('bar'), spinner = $('spinner'), flashEl = $('flash');
+
+let player = null, ready = false, state = -1, firstPlay = false, ended = false, resumeOnReady = false;
+let scrubbing = false, scrubTime = 0, ab = { a: null, b: null }, lastVolume = 100, capsOn = false;
+
+const fmt = t => {
+  if (!isFinite(t) || t < 0) t = 0;
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60);
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+};
+const parseTime = s => {
+  s = String(s).trim();
+  if (!s) return NaN;
+  return s.split(':').reduce((acc, p) => acc * 60 + parseFloat(p), 0);
+};
+const ratio = s => { const [a, b] = s.split(':').map(Number); return a / b; };
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function parseSource(s) {
+  s = s.trim();
+  const list = (s.match(/[?&]list=([\w-]+)/) || [])[1];
+  if (/^[\w-]{11}$/.test(s)) return { id: s };
+  const m = s.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/|\/v\/)([\w-]{11})/);
+  return { id: m && m[1], list, isShort: /\/shorts\//.test(s) };
+}
+
+function log(kind, msg) {
+  const el = $('log');
+  const d = document.createElement('div');
+  const t = new Date().toTimeString().slice(0, 8);
+  d.innerHTML = `<span class="t">${t}</span><span class="${kind}">${kind.toUpperCase()}</span> `;
+  d.append(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  el.prepend(d);
+  while (el.children.length > 300) el.lastChild.remove();
+}
+
+let flashTimer;
+function flash(text) {
+  flashEl.textContent = text;
+  flashEl.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => flashEl.classList.remove('show'), 450);
+}
+
+function playerVars() {
+  const pv = S.pv;
+  const v = {
+    controls: pv.controls ? 1 : 0,
+    rel: pv.rel ? 1 : 0,
+    iv_load_policy: pv.hideAnnotations ? 3 : 1,
+    fs: pv.fs ? 1 : 0,
+    disablekb: pv.disablekb ? 1 : 0,
+    cc_load_policy: pv.cc_load_policy ? 1 : 0,
+    autoplay: pv.autoplay ? 1 : 0,
+    mute: pv.mute ? 1 : 0,
+    playsinline: pv.playsinline ? 1 : 0,
+    color: pv.color,
+    enablejsapi: 1,
+    origin: location.origin,
+    widget_referrer: location.href,
+  };
+  if (pv.loop) { v.loop = 1; v.playlist = S.videoId; }
+  if (pv.hl) v.hl = pv.hl;
+  if (pv.cc_lang_pref) v.cc_lang_pref = pv.cc_lang_pref;
+  if (pv.start !== '' && pv.start != null) v.start = Number(pv.start);
+  if (pv.end !== '' && pv.end != null) v.end = Number(pv.end);
+  return v;
+}
+
+function buildPlayer(keepTime) {
+  let startAt = null;
+  if (keepTime && player && ready) {
+    try { startAt = player.getCurrentTime(); resumeOnReady = player.getPlayerState() === 1; } catch {}
+  }
+  destroyPlayer(true);
+  frame.innerHTML = '<div id="player"></div>';
+  const vars = playerVars();
+  if (startAt) vars.start = Math.floor(startAt);
+  const cfg = {
+    width: '100%', height: '100%', videoId: S.videoId, playerVars: vars,
+    events: {
+      onReady, onStateChange,
+      onPlaybackRateChange: e => { log('ev', 'onPlaybackRateChange ' + e.data); syncRate(); },
+      onPlaybackQualityChange: e => log('ev', 'onPlaybackQualityChange ' + e.data),
+      onError: e => log('err', `onError ${e.data}: ${ERRORS[e.data] || 'unknown'}`),
+      onApiChange: () => { log('ev', 'onApiChange modules=' + JSON.stringify(safe(() => player.getOptions()))); refreshTracks(true); },
+      onAutoplayBlocked: () => log('err', 'onAutoplayBlocked: browser refused autoplay (try Start muted)'),
+    },
+  };
+  if (S.nocookie) cfg.host = 'https://www.youtube-nocookie.com';
+  player = new YT.Player('player', cfg);
+  window.player = player;
+  log('act', `new YT.Player ${S.videoId} ${JSON.stringify(vars)}`);
+  setPosterImage(S.videoId);
+  firstPlay = false; ended = false;
+  updateOverlays();
+}
+
+function destroyPlayer(quiet) {
+  if (!player) return;
+  try { player.destroy(); } catch {}
+  player = null; ready = false; state = -1;
+  if (!quiet) { log('act', 'destroy()'); frame.innerHTML = ''; }
+}
+
+function onReady() {
+  ready = true;
+  const ifr = player.getIframe();
+  if (S.noTabFocus) ifr.setAttribute('tabindex', '-1');
+  log('ev', 'onReady');
+  syncVolume(); syncRate(); populateQuality(); populateApiMethods();
+  if (resumeOnReady) { resumeOnReady = false; player.playVideo(); }
+  layout();
+}
+
+function onStateChange(e) {
+  state = e.data;
+  log('ev', `onStateChange ${state} ${STATE_NAMES[state]}`);
+  if (state === 1) { firstPlay = true; ended = false; populateQuality(); syncRate(); }
+  if (state === 0) handleEnd();
+  if (state === -1 || state === 5) {
+    const vid = safe(() => player.getVideoData().video_id);
+    if (vid && vid !== S.videoId) { S.videoId = vid; save(); setPosterImage(vid); }
+    if (state === 5) firstPlay = false;
+  }
+  updateOverlays();
+}
+
+function handleEnd() {
+  if (S.loop) { player.seekTo(ab.a ?? 0, true); player.playVideo(); flash('↻ loop'); return; }
+  ended = true;
+  updateOverlays();
+}
+
+const safe = fn => { try { return fn(); } catch { return undefined; } };
+const isPlaying = () => state === 1 || state === 3;
+
+function setPosterImage(id) {
+  const img = new Image();
+  const maxres = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+  img.onload = () => { poster.style.backgroundImage = `url(${img.naturalWidth > 120 ? maxres : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`})`; };
+  img.onerror = () => { poster.style.backgroundImage = `url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)`; };
+  img.src = maxres;
+}
+
+function updateOverlays() {
+  const showPoster = (S.posterBeforeStart && !firstPlay && !ended)
+    || (S.posterOnPause && state === 2 && !scrubbing && !ended)
+    || (S.posterOnEnd && ended);
+  poster.classList.toggle('show', !!showPoster);
+  $('posterBtn').innerHTML = icon(ended ? 'replay' : 'play');
+  $('posterTitle').textContent = safe(() => player.getVideoData().title) || '';
+  spinner.classList.toggle('show', S.ownSpinner && state === 3);
+  $('hudPlay').innerHTML = icon(ended ? 'replay' : isPlaying() ? 'pause' : 'play');
+  stage.dataset.state = STATE_NAMES[state];
+  $('stateBadge').textContent = STATE_NAMES[state] + (ended ? ' · ended(card)' : '');
+  showHud();
+}
+
+function layout() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (!W || !H) return;
+  const va = ratio(S.videoAspect);
+  let vw, vh;
+  const wider = W / H > va;
+  if (S.fit === 'cover') { if (wider) { vw = W; vh = W / va; } else { vh = H; vw = H * va; } }
+  else { if (wider) { vh = H; vw = H * va; } else { vw = W; vh = W / va; } }
+  vw *= S.zoom; vh *= S.zoom;
+  Object.assign(viewport.style, { width: vw + 'px', height: vh + 'px', left: (W - vw) / 2 + 'px', top: (H - vh) / 2 + 'px' });
+  Object.assign(frame.style, { width: vw + 'px', height: vh + 2 * S.pad + 'px', top: -S.pad + 'px' });
+}
+
+function applyAppearance() {
+  stage.style.setProperty('--ar', S.aspect.replace(':', ' / '));
+  stage.style.setProperty('--radius', S.radius + 'px');
+  stage.style.setProperty('--stage-max', S.maxWidth + 'px');
+  const tall = ratio(S.aspect) < 1;
+  stage.style.width = tall ? 'auto' : '100%';
+  stage.style.height = tall ? Math.min(720, window.innerHeight - 140) + 'px' : '';
+  shield.classList.toggle('off', !S.shield);
+  shield.classList.toggle('debug', S.debug);
+  viewport.classList.toggle('debug', S.debug);
+  hud.classList.toggle('off', !S.skin);
+  const f = S.fx;
+  viewport.style.filter = `brightness(${f.brightness}) contrast(${f.contrast}) saturate(${f.saturate}) hue-rotate(${f.hue}deg) blur(${f.blur}px)`
+    + (f.grayscale ? ' grayscale(1)' : '') + (f.invert ? ' invert(1)' : '');
+  viewport.style.transform = `scale(${f.mirror ? -1 : 1}, ${f.flip ? -1 : 1})`;
+  layout();
+  updateOverlays();
+}
+
+let hudTimer;
+function showHud() {
+  hud.classList.remove('hidden');
+  stage.classList.remove('cursor-hidden');
+  clearTimeout(hudTimer);
+  if (S.autohide && isPlaying() && !scrubbing) {
+    hudTimer = setTimeout(() => {
+      if (hud.matches(':hover') || scrubbing || !isPlaying()) return;
+      hud.classList.add('hidden');
+      stage.classList.add('cursor-hidden');
+    }, 2200);
+  }
+}
+
+function tick() {
+  if (ready && player && player.getCurrentTime) {
+    const d = player.getDuration() || 0;
+    const t = scrubbing ? scrubTime : player.getCurrentTime();
+    const loaded = player.getVideoLoadedFraction() || 0;
+    const p = d ? t / d : 0;
+    $('barPlayed').style.width = p * 100 + '%';
+    $('barKnob').style.left = p * 100 + '%';
+    $('barBuffered').style.width = loaded * 100 + '%';
+    if (ab.a != null && d) {
+      const b = ab.b ?? d;
+      $('barAB').style.left = ab.a / d * 100 + '%';
+      $('barAB').style.width = (b - ab.a) / d * 100 + '%';
+    } else $('barAB').style.width = '0';
+    $('hudTime').textContent = `${fmt(t)} / ${fmt(d)}`;
+
+    if (!scrubbing && state === 1 && d) {
+      if (ab.a != null && ab.b != null && t >= ab.b) { player.seekTo(ab.a, true); }
+      else if (S.endGuard && t >= d - S.endGuardSec && !safe(() => player.getVideoData().isLive)) {
+        if (S.loop) { player.seekTo(ab.a ?? 0, true); flash('↻ loop'); }
+        else { player.pauseVideo(); ended = true; log('act', `end guard: paused at ${t.toFixed(2)} / ${d.toFixed(2)}`); updateOverlays(); }
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function renderInfo() {
+  if (!ready || !player) { $('info').innerHTML = '<dt>player</dt><dd>not ready</dd>'; return; }
+  const ifr = safe(() => player.getIframe());
+  const rows = {
+    state: `${state} ${STATE_NAMES[state]}`,
+    currentTime: safe(() => player.getCurrentTime().toFixed(3)),
+    duration: safe(() => player.getDuration()),
+    loadedFraction: safe(() => player.getVideoLoadedFraction().toFixed(3)),
+    volume: safe(() => player.getVolume()),
+    isMuted: safe(() => player.isMuted()),
+    playbackRate: safe(() => player.getPlaybackRate()),
+    availableRates: safe(() => player.getAvailablePlaybackRates().join(', ')),
+    quality: safe(() => player.getPlaybackQuality()),
+    availableQuality: safe(() => player.getAvailableQualityLevels().join(', ')) || '—',
+    videoData: safe(() => JSON.stringify(player.getVideoData())),
+    videoUrl: safe(() => player.getVideoUrl()),
+    playlist: safe(() => JSON.stringify(player.getPlaylist())),
+    playlistIndex: safe(() => player.getPlaylistIndex()),
+    modules: safe(() => JSON.stringify(player.getOptions())),
+    captionTrack: safe(() => JSON.stringify(player.getOption('captions', 'track'))),
+    spherical: safe(() => JSON.stringify(player.getSphericalProperties())),
+    iframeSize: ifr ? `${ifr.clientWidth}×${ifr.clientHeight}` : '—',
+    visibleSize: `${Math.round(viewport.clientWidth)}×${Math.round(viewport.clientHeight)} in ${stage.clientWidth}×${stage.clientHeight}`,
+    iframeSrc: ifr ? ifr.src : '—',
+  };
+  $('info').innerHTML = '';
+  for (const [k, v] of Object.entries(rows)) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v ?? '—';
+    $('info').append(dt, dd);
+  }
+}
+
+function syncVolume() {
+  const v = safe(() => player.getVolume()) ?? 100, m = safe(() => player.isMuted());
+  $('hudVol').value = m ? 0 : v; $('volRange').value = v; $('volOut').textContent = m ? 'muted' : v;
+  $('hudMute').innerHTML = icon(m || v == 0 ? 'muted' : 'vol');
+}
+function setVolume(v) {
+  v = clamp(Math.round(v), 0, 100);
+  player.setVolume(v);
+  if (v > 0) { player.unMute(); lastVolume = v; } else player.mute();
+  setTimeout(syncVolume, 60);
+  return v;
+}
+
+function syncRate() {
+  const rates = safe(() => player.getAvailablePlaybackRates()) || [1];
+  const cur = safe(() => player.getPlaybackRate()) ?? 1;
+  for (const sel of [$('rateSel'), $('hudRate')]) {
+    sel.innerHTML = rates.map(r => `<option value="${r}">${r}×</option>`).join('');
+    if (!rates.includes(cur)) sel.insertAdjacentHTML('beforeend', `<option value="${cur}">${cur}×</option>`);
+    sel.value = cur;
+  }
+}
+function stepRate(dir) {
+  const rates = player.getAvailablePlaybackRates();
+  const i = rates.indexOf(player.getPlaybackRate());
+  const next = rates[clamp(i + dir, 0, rates.length - 1)];
+  player.setPlaybackRate(next);
+  flash(next + '×');
+}
+
+function populateQuality() {
+  const q = safe(() => player.getAvailableQualityLevels()) || [];
+  $('qualitySel').innerHTML = ['<option value="">(auto)</option>', ...q.map(x => `<option>${x}</option>`)].join('');
+  $('qualitySel').value = safe(() => player.getPlaybackQuality()) || '';
+}
+
+function populateApiMethods() {
+  const names = [];
+  for (const k in player) if (typeof player[k] === 'function' && !k.startsWith('_') && k.length > 2) names.push(k);
+  names.sort();
+  $('apiMethod').innerHTML = names.map(n => `<option>${n}</option>`).join('');
+}
+
+function refreshTracks(quiet) {
+  const list = safe(() => player.getOption('captions', 'tracklist')) || [];
+  $('capsSel').innerHTML = list.length
+    ? list.map(t => `<option value="${t.languageCode}">${t.displayName || t.languageName} (${t.languageCode}${t.kind === 'asr' ? ', auto' : ''})</option>`).join('')
+    : '<option value="">(no tracks: load the module while playing)</option>';
+  if (!quiet) log('act', `tracklist: ${list.length} track(s)`);
+  const cur = safe(() => player.getOption('captions', 'track'));
+  capsOn = !!(cur && cur.languageCode);
+  $('hudCC').classList.toggle('on', capsOn);
+}
+
+function seekBy(d) {
+  const dur = player.getDuration() || 0;
+  const t = clamp(player.getCurrentTime() + d, 0, Math.max(0, dur - 0.05));
+  player.seekTo(t, true);
+  if (ended && d < 0) { ended = false; updateOverlays(); }
+  flash((d > 0 ? '+' : '−') + Math.abs(d) + 's');
+}
+function seekToFraction(f) {
+  const d = player.getDuration() || 0;
+  player.seekTo(d * f, true);
+  ended = false; updateOverlays();
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else (stage.requestFullscreen || stage.webkitRequestFullscreen).call(stage);
+}
+
+const ACTIONS = {
+  play: () => { if (ended) { player.seekTo(0, true); ended = false; } player.playVideo(); },
+  pause: () => player.pauseVideo(),
+  toggle: () => { if (isPlaying()) { player.pauseVideo(); flash('❚❚'); } else { ACTIONS.play(); flash('▶'); } },
+  stop: () => { player.stopVideo(); firstPlay = false; ended = false; updateOverlays(); },
+  restart: () => { player.seekTo(0, true); ended = false; player.playVideo(); },
+  seek: d => seekBy(Number(d)),
+  frame: dir => { player.pauseVideo(); const t = player.getCurrentTime() + Number(dir) / S.fps; player.seekTo(Math.max(0, t), true); flash(dir > 0 ? 'frame ▸' : '◂ frame'); },
+  seekTo: () => { const t = parseTime($('seekInput').value); if (!isNaN(t)) { player.seekTo(t, $('seekAhead').checked); ended = false; updateOverlays(); } },
+  mute: () => { player.mute(); setTimeout(syncVolume, 60); },
+  unMute: () => { player.unMute(); setTimeout(syncVolume, 60); },
+  toggleMute: () => { if (player.isMuted() || player.getVolume() === 0) { setVolume(lastVolume || 50); flash('🔊'); } else { player.mute(); setTimeout(syncVolume, 60); flash('🔇'); } },
+  rateCustom: () => { player.setPlaybackRate(Number($('rateCustom').value)); setTimeout(syncRate, 100); },
+  fullscreen: toggleFullscreen,
+  setA: () => { ab.a = player.getCurrentTime(); if (ab.b != null && ab.b <= ab.a) ab.b = null; syncAB(); },
+  setB: () => { const t = player.getCurrentTime(); if (ab.a == null || t <= ab.a) return log('err', 'Set A first, then B after it'); ab.b = t; syncAB(); },
+  clearAB: () => { ab = { a: null, b: null }; syncAB(); },
+  loadSrc: () => loadSource(true),
+  cueSrc: () => loadSource(false),
+  rebuild: () => buildPlayer(true),
+  destroy: () => destroyPlayer(false),
+  capsLoad: () => { player.loadModule('captions'); log('act', "loadModule('captions')"); setTimeout(() => refreshTracks(), 800); },
+  capsUnload: () => { player.unloadModule('captions'); log('act', "unloadModule('captions')"); capsOn = false; $('hudCC').classList.remove('on'); },
+  capsTracks: () => refreshTracks(),
+  capsSet: () => { const l = $('capsSel').value; if (!l) return; player.setOption('captions', 'track', { languageCode: l }); log('act', `captions track → ${l}`); setTimeout(() => refreshTracks(true), 300); },
+  capsOff: () => { player.setOption('captions', 'track', {}); log('act', 'captions off'); setTimeout(() => refreshTracks(true), 300); },
+  capsReload: () => { player.setOption('captions', 'reload', true); log('act', 'captions reload'); },
+  capsToggle: () => {
+    if (capsOn) return ACTIONS.capsOff();
+    player.loadModule('captions');
+    setTimeout(() => {
+      const list = safe(() => player.getOption('captions', 'tracklist')) || [];
+      if (!list.length) { log('err', 'No caption tracks for this video'); flash('No captions'); return; }
+      const pref = S.pv.cc_lang_pref && list.find(t => t.languageCode === S.pv.cc_lang_pref);
+      player.setOption('captions', 'track', { languageCode: (pref || list[0]).languageCode });
+      refreshTracks(true); flash('CC ' + (pref || list[0]).languageCode);
+    }, 500);
+  },
+  plCue: () => playlist(false),
+  plLoad: () => playlist(true),
+  plSamples: () => { $('plInput').value = SAMPLES.map(s => s.id).join(','); },
+  plPrev: () => player.previousVideo(),
+  plNext: () => player.nextVideo(),
+  plAt: () => player.playVideoAt(Number($('plIndex').value)),
+  resetFx: () => { S.fx = clone(DEFAULTS.fx); save(); bindAll(); applyAppearance(); },
+  clearLog: () => { $('log').innerHTML = ''; },
+  apiCall: () => {
+    const m = $('apiMethod').value;
+    let args = [];
+    try { args = JSON.parse('[' + $('apiArgs').value + ']'); } catch (e) { return log('err', 'Bad JSON args: ' + e.message); }
+    try {
+      const r = player[m](...args);
+      log('call', `${m}(${args.map(a => JSON.stringify(a)).join(', ')}) → ${r === player ? '(player)' : JSON.stringify(r)}`);
+    } catch (e) { log('err', `${m} threw: ${e.message}`); }
+  },
+  preset: name => {
+    merge(S, clone(PRESETS[name]));
+    save(); bindAll(); applyAppearance(); buildPlayer(true);
+    log('act', `preset ${name}`);
+  },
+};
+
+function syncAB() {
+  $('abOut').textContent = ab.a == null ? 'A-B off' : `A ${fmt(ab.a)} → B ${ab.b == null ? '…' : fmt(ab.b)}`;
+}
+
+function loadSource(autoplay) {
+  const raw = $('srcInput').value || $('presetSel').value;
+  const src = parseSource(raw);
+  if (src.list && !src.id) { $('plInput').value = src.list; return playlist(autoplay); }
+  if (!src.id) return log('err', 'Could not find a video ID in: ' + raw);
+  S.videoId = src.id;
+  if (src.isShort) S.videoAspect = '9:16';
+  save(); bindAll(); applyAppearance();
+  ab = { a: null, b: null }; syncAB();
+  ended = false; firstPlay = false;
+  if (!ready) return buildPlayer(false);
+  if (autoplay) player.loadVideoById(src.id); else player.cueVideoById(src.id);
+  log('act', `${autoplay ? 'loadVideoById' : 'cueVideoById'}('${src.id}')`);
+  setPosterImage(src.id);
+  updateOverlays();
+}
+
+function playlist(autoplay) {
+  const raw = $('plInput').value.trim();
+  if (!raw) return;
+  const listId = (raw.match(/[?&]list=([\w-]+)/) || [])[1] || (!raw.includes(',') && raw.length > 11 ? raw : null);
+  const arg = listId ? { list: listId, listType: 'playlist', index: 0 } : raw.split(',').map(s => s.trim()).filter(Boolean);
+  if (autoplay) player.loadPlaylist(arg); else player.cuePlaylist(arg);
+  log('act', `${autoplay ? 'loadPlaylist' : 'cuePlaylist'}(${JSON.stringify(arg)})`);
+  ended = false; firstPlay = false; updateOverlays();
+}
+
+const getPath = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+const setPath = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+
+function bindAll() {
+  document.querySelectorAll('[data-bind]').forEach(el => {
+    const v = getPath(S, el.dataset.bind);
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
+  });
+  document.querySelectorAll('[data-out]').forEach(o => { o.textContent = getPath(S, o.dataset.out); });
+}
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.bind || el.dataset.rebuild !== undefined) return;
+  const v = el.type === 'checkbox' ? el.checked : el.type === 'range' || el.type === 'number' ? Number(el.value) : el.value;
+  setPath(S, el.dataset.bind, v);
+  save();
+  document.querySelectorAll(`[data-out="${el.dataset.bind}"]`).forEach(o => { o.textContent = v; });
+  applyAppearance();
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.bind || el.dataset.rebuild === undefined) return;
+  const v = el.type === 'checkbox' ? el.checked : el.value;
+  setPath(S, el.dataset.bind, v);
+  save();
+  log('act', `param ${el.dataset.bind} = ${JSON.stringify(v)} → rebuilding`);
+  buildPlayer(true);
+});
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const [name, arg] = btn.dataset.act.split(':');
+  if (!ACTIONS[name]) return;
+  const needsPlayer = !['loadSrc', 'cueSrc', 'rebuild', 'preset', 'clearLog', 'resetFx', 'plSamples', 'fullscreen'].includes(name);
+  if (needsPlayer && (!player || !ready)) return log('err', 'Player not ready (Rebuild?)');
+  try { ACTIONS[name](arg); } catch (err) { log('err', `${name}: ${err.message}`); }
+  if (needsPlayer && !['clearAB', 'setA', 'setB'].includes(name)) log('act', btn.dataset.act);
+});
+
+let clickTimer = null;
+shield.addEventListener('click', () => {
+  if (!ready) return;
+  if (!S.dblClickFS) { if (S.clickToToggle) ACTIONS.toggle(); return; }
+  if (clickTimer) return;
+  clickTimer = setTimeout(() => { clickTimer = null; if (S.clickToToggle) ACTIONS.toggle(); }, 220);
+});
+shield.addEventListener('dblclick', () => {
+  if (!S.dblClickFS) return;
+  clearTimeout(clickTimer); clickTimer = null;
+  toggleFullscreen();
+});
+shield.addEventListener('contextmenu', e => { e.preventDefault(); log('ev', 'right-click swallowed by shield'); });
+poster.addEventListener('click', () => { if (ready) ACTIONS.play(); });
+stage.addEventListener('mousemove', showHud);
+stage.addEventListener('mouseleave', () => { if (S.autohide && isPlaying()) { hud.classList.add('hidden'); } });
+
+function barFraction(e) {
+  const r = bar.getBoundingClientRect();
+  return clamp((e.clientX - r.left) / r.width, 0, 1);
+}
+bar.addEventListener('pointermove', e => {
+  if (!ready) return;
+  const f = barFraction(e), d = player.getDuration() || 0;
+  $('barTip').style.left = f * 100 + '%';
+  $('barTip').textContent = fmt(f * d);
+  if (scrubbing) { scrubTime = f * d; player.seekTo(scrubTime, false); }
+});
+bar.addEventListener('pointerdown', e => {
+  if (!ready) return;
+  bar.setPointerCapture(e.pointerId);
+  scrubbing = true; bar.classList.add('drag');
+  scrubTime = barFraction(e) * (player.getDuration() || 0);
+  player.seekTo(scrubTime, false);
+});
+bar.addEventListener('pointerup', e => {
+  if (!scrubbing) return;
+  scrubbing = false; bar.classList.remove('drag');
+  scrubTime = barFraction(e) * (player.getDuration() || 0);
+  player.seekTo(scrubTime, true);
+  ended = false; updateOverlays();
+});
+
+$('hudVol').addEventListener('input', e => ready && setVolume(e.target.value));
+$('volRange').addEventListener('input', e => { if (ready) $('volOut').textContent = setVolume(e.target.value); });
+$('hudRate').addEventListener('change', e => ready && player.setPlaybackRate(Number(e.target.value)));
+$('rateSel').addEventListener('change', e => ready && player.setPlaybackRate(Number(e.target.value)));
+$('qualitySel').addEventListener('change', e => { if (!ready) return; player.setPlaybackQuality(e.target.value || 'default'); log('act', `setPlaybackQuality('${e.target.value}')`); });
+$('capsSize').addEventListener('input', e => { $('capsSizeOut').textContent = e.target.value; if (ready) player.setOption('captions', 'fontSize', Number(e.target.value)); });
+$('plShuffle').addEventListener('change', e => { if (ready) { player.setShuffle(e.target.checked); log('act', `setShuffle(${e.target.checked})`); } });
+$('plLoop').addEventListener('change', e => { if (ready) { player.setLoop(e.target.checked); log('act', `setLoop(${e.target.checked})`); } });
+['Yaw', 'Pitch', 'Roll', 'Fov'].forEach(k => $('sph' + k).addEventListener('input', () => {
+  const p = { yaw: +$('sphYaw').value, pitch: +$('sphPitch').value, roll: +$('sphRoll').value, fov: +$('sphFov').value };
+  $('sph' + k + 'Out').textContent = $('sph' + k).value;
+  if (ready) player.setSphericalProperties(p);
+}));
+$('presetSel').innerHTML = SAMPLES.map(s => `<option value="${s.id}">${s.title}</option>`).join('');
+$('presetSel').addEventListener('change', e => { $('srcInput').value = ''; S.videoId = e.target.value; loadSource(false); });
+$('srcInput').addEventListener('keydown', e => { if (e.key === 'Enter') loadSource(true); });
+
+document.addEventListener('fullscreenchange', () => {
+  $('hudFS').innerHTML = icon(document.fullscreenElement ? 'exitfs' : 'fs');
+  log('ev', 'fullscreenchange ' + !!document.fullscreenElement);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || !ready) return;
+  const k = e.key;
+  const map = {
+    ' ': ACTIONS.toggle, k: ACTIONS.toggle, K: ACTIONS.toggle,
+    j: () => seekBy(-10), l: () => seekBy(10), ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
+    ArrowUp: () => flash('Vol ' + setVolume(player.getVolume() + 5)), ArrowDown: () => flash('Vol ' + setVolume(player.getVolume() - 5)),
+    ',': () => ACTIONS.frame(-1), '.': () => ACTIONS.frame(1),
+    '<': () => stepRate(-1), '>': () => stepRate(1),
+    m: ACTIONS.toggleMute, f: toggleFullscreen, c: ACTIONS.capsToggle,
+    a: ACTIONS.setA, b: ACTIONS.setB, x: ACTIONS.clearAB,
+    Home: () => seekToFraction(0), End: () => player.seekTo(Math.max(0, player.getDuration() - S.endGuardSec - 2), true),
+  };
+  const fn = map[k] || (/^[0-9]$/.test(k) ? () => seekToFraction(Number(k) / 10) : null);
+  if (!fn) return;
+  e.preventDefault();
+  fn();
+  showHud();
+});
+
+$('hudMute').innerHTML = icon('vol');
+$('hudCC').innerHTML = icon('cc');
+$('hudFS').innerHTML = icon('fs');
+$('presetSel').value = SAMPLES.some(s => s.id === S.videoId) ? S.videoId : SAMPLES[0].id;
+bindAll();
+new ResizeObserver(layout).observe(stage);
+window.addEventListener('resize', applyAppearance);
+applyAppearance();
+syncAB();
+setInterval(renderInfo, 250);
+requestAnimationFrame(tick);
+
+if (location.protocol === 'file:') log('err', 'Opened from file:// — YouTube will refuse with error 153. Serve over http: python3 -m http.server 8787');
+
+window.onYouTubeIframeAPIReady = () => { log('ev', 'onYouTubeIframeAPIReady'); buildPlayer(false); };
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.append(tag);
+</script>
+</body>
+</html>
